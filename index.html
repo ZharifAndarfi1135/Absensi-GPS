@@ -33,10 +33,13 @@
       </form>
 
       <div id="proof" class="card" hidden>
-        <h2>Absen tercatat</h2>
-        <p class="muted">Simpan atau kirim kode bukti ini ke dosen.</p>
+        <h2 id="proofTitle"></h2>
+        <p class="muted" id="proofNote"></p>
         <textarea id="proofCode" rows="3" readonly></textarea>
-        <button id="btnCopyProof" class="ghost">Salin kode bukti</button>
+        <div class="row">
+          <button id="btnRetry" hidden>Kirim ulang</button>
+          <button id="btnCopyProof" class="ghost">Salin kode bukti</button>
+        </div>
       </div>
     </section>
 
@@ -52,20 +55,23 @@
       <div id="panel" hidden>
         <form id="formConfig" class="card grid">
           <h2 class="full">Sesi absen</h2>
-          <label class="full">Nama sesi <input id="cfgName" required maxlength="60" placeholder="Pemrograman Web - Pertemuan 5"></label>
+          <label class="full">Nama sesi <input id="cfgName" required maxlength="60" placeholder="Sistem Operasi - Pertemuan ke 8"></label>
           <label>Latitude <input id="cfgLat" type="number" step="any" min="-90" max="90" required></label>
           <label>Longitude <input id="cfgLng" type="number" step="any" min="-180" max="180" required></label>
           <label>Radius (meter) <input id="cfgRadius" type="number" min="5" max="5000" value="50" required></label>
+          <label>Durasi (menit, maks. 60) <input id="cfgMinutes" type="number" min="5" max="60" value="60" required></label>
           <div class="row full">
             <button type="button" id="btnHere" class="ghost">Pakai lokasi saya</button>
-            <button>Simpan dan buat link</button>
+            <button>Mulai sesi</button>
           </div>
         </form>
 
         <div id="linkCard" class="card" hidden>
-          <h2>Link absen mahasiswa</h2>
+          <h2>Sesi berjalan</h2>
+          <p class="muted" id="timer"></p>
+          <p class="muted" id="live"></p>
           <input id="link" readonly>
-          <button id="btnCopyLink" class="ghost">Salin link</button>
+          <button id="btnCopyLink" class="ghost">Salin link absen</button>
         </div>
 
         <div class="card">
@@ -76,7 +82,7 @@
               <tbody id="rows"></tbody>
             </table>
           </div>
-          <label>Impor kode bukti (satu per baris) <textarea id="importText" rows="3"></textarea></label>
+          <label>Impor kode bukti (cadangan, satu per baris) <textarea id="importText" rows="3"></textarea></label>
           <div class="row">
             <button id="btnImport" class="ghost">Impor</button>
             <button id="btnCsv" class="ghost">Ekspor CSV</button>

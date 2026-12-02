@@ -1,5 +1,6 @@
 'use strict';
 
+const RELAY = 'https://ntfy.sh';
 const KEY = { auth: 'absen.auth', config: 'absen.config', records: 'absen.records' };
 const ADMIN_FLAG = 'absen.admin';
 const MAX_ACCURACY = 100;
@@ -9,14 +10,20 @@ const $ = id => document.getElementById(id);
 const read = (key, fallback) => JSON.parse(localStorage.getItem(key)) ?? fallback;
 const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 const esc = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const enc = obj => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(obj))));
-const dec = str => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(str), c => c.charCodeAt(0))));
-const isConfig = c => Boolean(c && c.id && c.n && [c.la, c.lo, c.r].every(Number.isFinite));
-const isRecord = r => Boolean(r && r.s && r.sn && r.nim && r.nama && r.w);
+const b64 = bytes => btoa(String.fromCharCode(...bytes));
+const unb64 = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+const randomBytes = size => crypto.getRandomValues(new Uint8Array(size));
+const enc = obj => b64(new TextEncoder().encode(JSON.stringify(obj)));
+const dec = text => JSON.parse(new TextDecoder().decode(unb64(text)));
+const topicOf = id => `${RELAY}/absengps-${id}`;
 const linkOf = c => `${location.href.split('#')[0]}#c=${encodeURIComponent(enc(c))}`;
+const isConfig = c => Boolean(c && c.id && c.n && c.k && [c.la, c.lo, c.r, c.e].every(Number.isFinite));
+const isRecord = r => Boolean(r && r.s && r.sn && r.nim && r.nama && Number.isFinite(r.d)
+  && String(r.nim).length <= 20 && String(r.nama).length <= 60);
 
 let config = loadConfig();
 let lastDistance = 0;
+let pending = '';
 
 function loadConfig() {
   const match = location.hash.match(/^#c=(.+)$/);
@@ -29,6 +36,8 @@ function loadConfig() {
   const saved = read(KEY.config, null);
   return isConfig(saved) ? saved : null;
 }
+
+const isClosed = () => Date.now() >= config.e;
 
 function distance(lat1, lon1, lat2, lon2) {
   const rad = deg => deg * Math.PI / 180;
@@ -47,6 +56,24 @@ async function copyText(inputId, button) {
   const label = button.textContent;
   button.textContent = 'Tersalin';
   setTimeout(() => { button.textContent = label; }, 1500);
+}
+
+/* ---------- Enkripsi (AES-GCM, kunci ada di link absen) ---------- */
+
+const importKey = key => crypto.subtle.importKey('raw', unb64(key), 'AES-GCM', false, ['encrypt', 'decrypt']);
+
+async function seal(obj, key) {
+  const iv = randomBytes(12);
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await importKey(key),
+    new TextEncoder().encode(JSON.stringify(obj)));
+  return b64([...iv, ...new Uint8Array(data)]);
+}
+
+async function unseal(text, key) {
+  const bytes = unb64(text);
+  const data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) },
+    await importKey(key), bytes.slice(12));
+  return JSON.parse(new TextDecoder().decode(data));
 }
 
 /* ---------- Navigasi ---------- */
@@ -68,13 +95,16 @@ window.addEventListener('hashchange', () => {
 /* ---------- Menu user ---------- */
 
 function renderSession() {
+  const closed = Boolean(config) && isClosed();
   $('sessionName').textContent = config ? config.n : 'Belum ada sesi absen';
   $('sessionInfo').textContent = config
-    ? `Absen hanya bisa dilakukan dalam radius ${config.r} m dari titik sesi.`
+    ? `Radius ${config.r} m dari titik sesi. Ditutup pukul ${new Date(config.e)
+      .toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}.`
     : 'Buka link absen dari dosen.';
-  $('btnLocate').disabled = !config;
+  $('btnLocate').disabled = !config || closed;
   $('formAbsen').hidden = true;
   $('proof').hidden = true;
+  if (closed) setStatus('Sesi absen sudah ditutup.', 'bad');
 }
 
 function setStatus(text, type = '') {
@@ -83,6 +113,7 @@ function setStatus(text, type = '') {
 }
 
 $('btnLocate').onclick = () => {
+  if (isClosed()) return renderSession();
   setStatus('Mencari lokasi...');
   $('formAbsen').hidden = true;
   getPosition(({ coords }) => {
@@ -105,8 +136,25 @@ $('btnLocate').onclick = () => {
   ));
 };
 
-$('formAbsen').onsubmit = event => {
+async function deliver() {
+  $('btnRetry').hidden = true;
+  $('proofTitle').textContent = 'Mengirim absen...';
+  $('proofNote').textContent = '';
+  try {
+    const response = await fetch(topicOf(config.id), { method: 'POST', body: pending });
+    if (!response.ok) throw new Error(response.status);
+    $('proofTitle').textContent = 'Absen terkirim ke dosen';
+    $('proofNote').textContent = 'Kode bukti di bawah hanya cadangan jika diminta.';
+  } catch {
+    $('proofTitle').textContent = 'Absen tersimpan, belum terkirim';
+    $('proofNote').textContent = 'Periksa koneksi lalu kirim ulang, atau kirim kode bukti ini ke dosen.';
+    $('btnRetry').hidden = false;
+  }
+}
+
+$('formAbsen').onsubmit = async event => {
   event.preventDefault();
+  if (isClosed()) return renderSession();
   const records = read(KEY.records, []);
   const nim = $('nim').value.trim();
   if (records.some(r => r.s === config.id && r.nim === nim)) {
@@ -121,20 +169,71 @@ $('formAbsen').onsubmit = event => {
     d: Math.round(lastDistance),
   };
   write(KEY.records, [...records, record]);
-  $('proofCode').value = enc(record);
+  pending = await seal(record, config.k);
+  $('proofCode').value = pending;
   $('formAbsen').reset();
   $('formAbsen').hidden = true;
   $('proof').hidden = false;
-  setStatus('Absen berhasil dikirim.', 'ok');
+  setStatus('Absen berhasil dicatat.', 'ok');
+  await deliver();
 };
 
+$('btnRetry').onclick = deliver;
 $('btnCopyProof').onclick = event => copyText('proofCode', event.target);
 
 /* ---------- Menu admin ---------- */
 
+let stream = null;
+let streamFor = '';
+
 async function hashPassword(password, salt) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + password));
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function stopListening() {
+  if (stream) stream.close();
+  stream = null;
+  streamFor = '';
+}
+
+function listen(cfg) {
+  if (streamFor === cfg.id) return;
+  stopListening();
+  streamFor = cfg.id;
+  stream = new EventSource(`${topicOf(cfg.id)}/sse?since=all`);
+  stream.onopen = () => { $('live').textContent = 'Realtime terhubung.'; };
+  stream.onerror = () => { $('live').textContent = 'Menghubungkan ulang ke realtime...'; };
+  stream.onmessage = async ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.event === 'message') await addRecord(message.message, message.time * 1000);
+  };
+}
+
+async function addRecord(text, timeMs) {
+  const cfg = read(KEY.config, null);
+  if (!isConfig(cfg)) return false;
+  try {
+    const record = await unseal(text.trim(), cfg.k);
+    const time = timeMs ?? Date.parse(record.w);
+    if (!isRecord(record) || record.s !== cfg.id || record.d > cfg.r || !(time <= cfg.e)) return false;
+    const records = read(KEY.records, []);
+    if (records.some(r => r.s === record.s && r.nim === record.nim)) return false;
+    write(KEY.records, [...records, { ...record, w: new Date(time).toISOString() }]);
+    renderRecords();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function tick() {
+  const cfg = read(KEY.config, null);
+  if (!isConfig(cfg) || $('panel').hidden) return;
+  const left = Math.max(0, Math.round((cfg.e - Date.now()) / 1000));
+  $('timer').textContent = left
+    ? `Sisa waktu ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+    : 'Sesi sudah ditutup.';
 }
 
 function renderAdmin() {
@@ -148,14 +247,16 @@ function renderAdmin() {
   if (!loggedIn) return;
 
   const saved = read(KEY.config, null);
+  $('linkCard').hidden = !isConfig(saved);
   if (isConfig(saved)) {
     $('cfgName').value = saved.n;
     $('cfgLat').value = saved.la;
     $('cfgLng').value = saved.lo;
     $('cfgRadius').value = saved.r;
     $('link').value = linkOf(saved);
+    listen(saved);
   }
-  $('linkCard').hidden = !isConfig(saved);
+  tick();
   renderRecords();
 }
 
@@ -178,6 +279,7 @@ $('formAuth').onsubmit = async event => {
 };
 
 $('btnLogout').onclick = () => {
+  stopListening();
   sessionStorage.removeItem(ADMIN_FLAG);
   renderAdmin();
 };
@@ -189,12 +291,15 @@ $('btnHere').onclick = () => getPosition(({ coords }) => {
 
 $('formConfig').onsubmit = event => {
   event.preventDefault();
+  const minutes = Math.min(60, Math.max(5, Number($('cfgMinutes').value)));
   const next = {
-    id: Date.now().toString(36),
+    id: [...randomBytes(10)].map(b => b.toString(16).padStart(2, '0')).join(''),
     n: $('cfgName').value.trim(),
     la: Number($('cfgLat').value),
     lo: Number($('cfgLng').value),
     r: Number($('cfgRadius').value),
+    e: Date.now() + minutes * 60000,
+    k: b64(randomBytes(32)),
   };
   write(KEY.config, next);
   history.replaceState(null, '', location.pathname + location.search);
@@ -216,24 +321,13 @@ function renderRecords() {
   </tr>`).join('');
 }
 
-$('btnImport').onclick = () => {
-  const records = read(KEY.records, []);
+$('btnImport').onclick = async () => {
   let added = 0;
-  $('importText').value.split('\n').map(line => line.trim()).filter(Boolean).forEach(line => {
-    try {
-      const record = dec(line);
-      if (isRecord(record) && !records.some(r => r.s === record.s && r.nim === record.nim)) {
-        records.push(record);
-        added++;
-      }
-    } catch {
-      /* baris bukan kode bukti yang valid: lewati */
-    }
-  });
-  write(KEY.records, records);
+  for (const line of $('importText').value.split('\n').filter(text => text.trim())) {
+    if (await addRecord(line)) added++;
+  }
   $('importText').value = '';
   $('adminMsg').textContent = `${added} data ditambahkan.`;
-  renderRecords();
 };
 
 $('btnCsv').onclick = () => {
@@ -256,4 +350,5 @@ $('btnClear').onclick = () => {
   renderRecords();
 };
 
+setInterval(tick, 1000);
 renderSession();
