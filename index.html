@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Absen GPS</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Absen GPS</h1>
+    <nav>
+      <button class="ghost active" data-view="user">Absen</button>
+      <button class="ghost" data-view="admin">Admin</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="user">
+      <div class="card">
+        <div>
+          <h2 id="sessionName"></h2>
+          <p class="muted" id="sessionInfo"></p>
+        </div>
+        <div id="status" class="status">Lokasi belum dicek.</div>
+        <button id="btnLocate">Cek lokasi saya</button>
+      </div>
+
+      <form id="formAbsen" class="card" hidden>
+        <label>NIM <input id="nim" required maxlength="20" inputmode="numeric" autocomplete="off"></label>
+        <label>Nama <input id="nama" required maxlength="60" autocomplete="name"></label>
+        <button>Kirim absen</button>
+      </form>
+
+      <div id="proof" class="card" hidden>
+        <h2>Absen tercatat</h2>
+        <p class="muted">Simpan atau kirim kode bukti ini ke dosen.</p>
+        <textarea id="proofCode" rows="3" readonly></textarea>
+        <button id="btnCopyProof" class="ghost">Salin kode bukti</button>
+      </div>
+    </section>
+
+    <section id="admin" hidden>
+      <form id="formAuth" class="card">
+        <h2 id="authTitle"></h2>
+        <label>Password <input id="pass" type="password" required autocomplete="current-password"></label>
+        <label id="pass2Label">Ulangi password <input id="pass2" type="password" autocomplete="new-password"></label>
+        <p id="authMsg" class="muted" role="alert"></p>
+        <button>Lanjut</button>
+      </form>
+
+      <div id="panel" hidden>
+        <form id="formConfig" class="card grid">
+          <h2 class="full">Sesi absen</h2>
+          <label class="full">Nama sesi <input id="cfgName" required maxlength="60" placeholder="Pemrograman Web - Pertemuan 5"></label>
+          <label>Latitude <input id="cfgLat" type="number" step="any" min="-90" max="90" required></label>
+          <label>Longitude <input id="cfgLng" type="number" step="any" min="-180" max="180" required></label>
+          <label>Radius (meter) <input id="cfgRadius" type="number" min="5" max="5000" value="50" required></label>
+          <div class="row full">
+            <button type="button" id="btnHere" class="ghost">Pakai lokasi saya</button>
+            <button>Simpan dan buat link</button>
+          </div>
+        </form>
+
+        <div id="linkCard" class="card" hidden>
+          <h2>Link absen mahasiswa</h2>
+          <input id="link" readonly>
+          <button id="btnCopyLink" class="ghost">Salin link</button>
+        </div>
+
+        <div class="card">
+          <h2>Rekap absen (<span id="count">0</span>)</h2>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Waktu</th><th>Sesi</th><th>NIM</th><th>Nama</th><th>Jarak</th></tr></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <label>Impor kode bukti (satu per baris) <textarea id="importText" rows="3"></textarea></label>
+          <div class="row">
+            <button id="btnImport" class="ghost">Impor</button>
+            <button id="btnCsv" class="ghost">Ekspor CSV</button>
+            <button id="btnClear" class="ghost">Hapus semua</button>
+            <button id="btnLogout" class="ghost">Keluar</button>
+          </div>
+          <p id="adminMsg" class="muted" role="status"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
